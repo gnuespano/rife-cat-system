@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🍟♤ CAT RIFE SYSTEM 🐟🎁</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0a0a;
+            color: #00ff00;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 1000px; margin: 0 auto; }
+        h1 {
+            text-align: center;
+            font-size: 2em;
+            margin-bottom: 10px;
+            text-shadow: 0 0 20px #00ff00;
+        }
+        .subtitle { text-align: center; color: #00cc00; margin-bottom: 30px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .panel {
+            background: #111;
+            border: 2px solid #00ff00;
+            border-radius: 10px;
+            padding: 20px;
+        }
+        .panel h2 { color: #00ff00; margin-bottom: 15px; font-size: 1.2em; }
+        select, input, button {
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            background: #000;
+            color: #00ff00;
+            border: 1px solid #00ff00;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+        }
+        button {
+            background: #00ff00;
+            color: #000;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        button:hover {
+            background: #00cc00;
+            box-shadow: 0 0 30px rgba(0,255,0,0.5);
+        }
+        button.stop { background: #ff0000; color: #fff; border-color: #ff0000; }
+        button.stop:hover { box-shadow: 0 0 30px rgba(255,0,0,0.5); }
+        .status {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 15px;
+            background: #000;
+            border: 1px solid #00ff00;
+            border-radius: 5px;
+            font-size: 1.2em;
+        }
+        .frequency-display {
+            font-size: 3em;
+            text-align: center;
+            color: #00ff00;
+            text-shadow: 0 0 30px #00ff00;
+            margin: 20px 0;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .playing { animation: pulse 1s infinite; }
+        .full-width { grid-column: 1 / -1; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🍟♤ CAT RIFE SYSTEM 🐟🎁</h1>
+        <p class="subtitle">Gerador de Frequências Rife - Supreme Edition v9.9.9</p>
+        
+        <div class="grid">
+            <div class="panel">
+                <h2>🎵 Modo Manual</h2>
+                <label>Frequências (Hz):</label>
+                <input type="text" id="manualFreqs" placeholder="440, 528, 880" value="528">
+                <label>Duração por freq (s):</label>
+                <input type="number" id="manualDuration" value="60" min="1">
+                <label>Forma de Onda:</label>
+                <select id="manualWave">
+                    <option value="sine">Senoidal</option>
+                    <option value="square">Quadrada</option>
+                    <option value="sawtooth">Dente de Serra</option>
+                    <option value="triangle">Triangular</option>
+                </select>
+                <button onclick="playManual()">▶ EXECUTAR</button>
+            </div>
+            
+            <div class="panel">
+                <h2>📋 Modo Preset</h2>
+                <label>Categoria:</label>
+                <select id="presetCategory" onchange="updatePresets()">
+                    <option value="">Selecione...</option>
+                </select>
+                <label>Preset:</label>
+                <select id="presetName">
+                    <option value="">Selecione...</option>
+                </select>
+                <label>Duração por freq (s):</label>
+                <input type="number" id="presetDuration" value="60" min="1">
+                <button onclick="playPreset()">▶ EXECUTAR PRESET</button>
+            </div>
+            
+            <div class="panel full-width">
+                <h2>⚡ Controles</h2>
+                <div class="frequency-display" id="currentFreq">-- Hz</div>
+                <button class="stop" onclick="stopAll()">■ PARAR TUDO</button>
+                <button onclick="exportWAV()" style="margin-top:10px;">💾 EXPORTAR WAV</button>
+            </div>
+            
+            <div class="status" id="status">
+                🟢 Pronto para executar
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // ============ SINTETIZADOR WEB AUDIO ============
+        let audioCtx = null;
+        let currentOscillator = null;
+        let currentGain = null;
+        let isPlaying = false;
+        let sequenceTimer = null;
+        let currentFreqIndex = 0;
+        let frequenciesToPlay = [];
+        let durationPerFreq = 60;
+        let waveType = 'sine';
+        
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+        
+        function stopTone() {
+            if (currentOscillator) {
+                try { currentOscillator.stop(); } catch(e) {}
+                currentOscillator = null;
+            }
+            if (currentGain) {
+                currentGain.disconnect();
+                currentGain = null;
+            }
+            if (sequenceTimer) {
+                clearTimeout(sequenceTimer);
+                sequenceTimer = null;
+            }
+            isPlaying = false;
+            document.getElementById('currentFreq').textContent = '-- Hz';
+            document.getElementById('currentFreq').classList.remove('playing');
+            document.getElementById('status').textContent = '🟢 Pronto';
+        }
+        
+        function playFrequency(freq, duration, type) {
+            initAudio();
+            stopTone();
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.value = freq;
+            gain.gain.value = 0.3;  // volume seguro
+            gain.gain.exponentialRampToValueAtTime(0.3, audioCtx.currentTime + 0.1);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration - 0.05);
+            
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            
+            currentOscillator = osc;
+            currentGain = gain;
+            isPlaying = true;
+            
+            document.getElementById('currentFreq').textContent = `${freq} Hz`;
+            document.getElementById('currentFreq').classList.add('playing');
+            document.getElementById('status').textContent = `🔊 Tocando ${freq} Hz`;
+            
+            // Quando terminar, chama o próximo
+            sequenceTimer = setTimeout(() => {
+                stopTone();
+                playNextInSequence();
+            }, duration * 1000);
+        }
+        
+        function playNextInSequence() {
+            if (currentFreqIndex < frequenciesToPlay.length - 1) {
+                currentFreqIndex++;
+                const nextFreq = frequenciesToPlay[currentFreqIndex];
+                playFrequency(nextFreq, durationPerFreq, waveType);
+            } else {
+                // Fim da sequência
+                stopTone();
+                document.getElementById('status').textContent = '✅ Sequência concluída';
+            }
+        }
+        
+        function startSequence(freqs, duration, type) {
+            stopTone();
+            frequenciesToPlay = freqs;
+            durationPerFreq = duration;
+            waveType = type;
+            currentFreqIndex = 0;
+            if (freqs.length > 0) {
+                playFrequency(freqs[0], duration, type);
+            }
+        }
+        
+        // ============ INTERFACE ============
+        async function loadCategories() {
+            const res = await fetch('/api/categories');
+            const data = await res.json();
+            const select = document.getElementById('presetCategory');
+            for (let cat in data) {
+                const opt = document.createElement('option');
+                opt.value = cat;
+                opt.textContent = cat;
+                select.appendChild(opt);
+            }
+        }
+        
+        async function updatePresets() {
+            const cat = document.getElementById('presetCategory').value;
+            const res = await fetch('/api/categories');
+            const data = await res.json();
+            const select = document.getElementById('presetName');
+            select.innerHTML = '<option value="">Selecione...</option>';
+            if (cat && data[cat]) {
+                for (let preset in data[cat]) {
+                    const opt = document.createElement('option');
+                    opt.value = preset;
+                    opt.textContent = `${preset} - ${data[cat][preset].join(', ')} Hz`;
+                    select.appendChild(opt);
+                }
+            }
+        }
+        
+        function playManual() {
+            const freqs = document.getElementById('manualFreqs').value.split(',').map(Number);
+            const duration = parseInt(document.getElementById('manualDuration').value);
+            const wave = document.getElementById('manualWave').value;
+            startSequence(freqs, duration, wave);
+        }
+        
+        function playPreset() {
+            const category = document.getElementById('presetCategory').value;
+            const preset = document.getElementById('presetName').value;
+            const duration = parseInt(document.getElementById('presetDuration').value);
+            if (!category || !preset) {
+                alert('Selecione categoria e preset');
+                return;
+            }
+            // Pega as frequências do servidor
+            fetch('/api/preset', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({category, preset, duration})
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'playing') {
+                    startSequence(data.frequencies, duration, 'sine'); // presets sempre senoidal
+                }
+            });
+        }
+        
+        function stopAll() {
+            stopTone();
+            fetch('/api/stop', {method: 'POST'});
+        }
+        
+        async function exportWAV() {
+            const freqs = document.getElementById('manualFreqs').value.split(',').map(Number);
+            const duration = parseInt(document.getElementById('manualDuration').value);
+            const wave = document.getElementById('manualWave').value;
+            
+            const res = await fetch('/api/export', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({frequencies: freqs, duration, wave_type: wave})
+            });
+            
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'rife_frequencies.wav';
+            a.click();
+        }
+        
+        loadCategories();
+    </script>
+</body>
+</html>
